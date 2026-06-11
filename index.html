@@ -1,3 +1,9 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ironfall — The Knight's Descent</title>
 <style>
   *,
   *::before,
@@ -66,6 +72,8 @@
     border-radius: 0;
   }
 </style>
+</head>
+<body>
 <div id="game-wrap">
   <canvas
     id="gc"
@@ -77,7 +85,7 @@
     id="fs-btn"
     title="Fullscreen"
   >
-    ⛶ Fullscreen
+    FULLSCREEN
   </button>
   <button
     id="mute-btn"
@@ -85,7 +93,7 @@
     style="
       position: absolute;
       bottom: 10px;
-      right: 120px;
+      right: 124px;
       background: rgba(10, 10, 20, 0.82);
       border: 1px solid #334;
       color: #778;
@@ -98,7 +106,7 @@
       z-index: 10;
     "
   >
-    🔊 Sound
+    SOUND ON
   </button>
 </div>
 <script>
@@ -139,8 +147,8 @@
   const W_ANG = -2.3,
     S_ANG = 0.85;
   const GRAV = 0.38,
-    JF = -10.2,
-    SPD = 2.8;
+    JF = -10.4,
+    SPD = 2.5;
   const MAX_TIER = 10;
 
   // ── AUDIO ─────────────────────────────────────────────────────────
@@ -337,7 +345,22 @@
   }
   function sfxButton() {
     if (!audioCtx) return;
-    oscBurst("triangle", 520, 0.1, 0.003, 0.02, 0.08, null, 660);
+    oscBurst("triangle", 520, 0.045, 0.003, 0.02, 0.08, null, 660);
+  }
+  function sfxExhaust() {
+    if (!audioCtx) return;
+    oscBurst("sine", 120, 0.14, 0.004, 0.03, 0.16, null, 70);
+    noiseBurst(0.06, 0.004, 0.02, 0.1, 300, 1.2);
+  }
+  function sfxDash() {
+    if (!audioCtx) return;
+    noiseBurst(0.14, 0.008, 0.03, 0.12, 1800, 2.2);
+    oscBurst("triangle", 260, 0.06, 0.004, 0.02, 0.1, null, 140);
+  }
+  function sfxHeartbeat() {
+    if (!audioCtx) return;
+    noteAt("sine", 58, 0.22, 0.006, 0.03, 0.14, 0, sfxGain, 40);
+    noteAt("sine", 52, 0.16, 0.006, 0.03, 0.16, 0.16, sfxGain, 36);
   }
   function sfxBossIntro() {
     if (!audioCtx) return;
@@ -506,6 +529,14 @@
     },
   };
 
+  function musicTension(on) {
+    if (!audioCtx || !currentMusic || !currentMusic.tensionGain) return;
+    const g = currentMusic.tensionGain.gain,
+      t = audioCtx.currentTime;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(Math.max(g.value, 0.0001), t);
+    g.linearRampToValueAtTime(on ? 0.045 : 0.0001, t + 0.35);
+  }
   function stopMusic() {
     if (!currentMusic) return;
     const t0 = audioCtx ? audioCtx.currentTime : 0;
@@ -623,7 +654,27 @@
       }, preset.motifInterval);
     }
 
-    currentMusic = { nodes, interval, interval2, biome };
+    // TENSION LAYER — two detuned high voices that rise when an enemy
+    // telegraphs. Sound as feedback: you can hear the threat coming.
+    const tA = audioCtx.createOscillator();
+    tA.type = "sawtooth";
+    tA.frequency.value = preset.drone[0] * 8;
+    const tB = audioCtx.createOscillator();
+    tB.type = "sawtooth";
+    tB.frequency.value = preset.drone[0] * 8.06; // slight beat frequency
+    const tFilt = audioCtx.createBiquadFilter();
+    tFilt.type = "lowpass";
+    tFilt.frequency.value = 1500;
+    const tGain = audioCtx.createGain();
+    tGain.gain.value = 0.0001;
+    tA.connect(tFilt);
+    tB.connect(tFilt);
+    tFilt.connect(tGain);
+    tGain.connect(musicGain);
+    tA.start(t0);
+    tB.start(t0);
+    nodes.push({ osc: tA, gain: tGain }, { osc: tB, gain: tGain });
+    currentMusic = { nodes, interval, interval2, biome, tensionGain: tGain };
     // initial motif note
     setTimeout(playNote, 300);
   }
@@ -631,7 +682,7 @@
   const UPGRADES = [
     {
       id: "maxhp",
-      icon: "❤️",
+      icon: "VIT",
       label: "Iron Blood",
       costs: [20, 25, 30, 40, 52, 66, 82, 100, 122, 148],
       desc: (t) => `+${(t + 1) * 20} max HP`,
@@ -642,7 +693,7 @@
     },
     {
       id: "atk",
-      icon: "⚔️",
+      icon: "EDG",
       label: "Keen Edge",
       costs: [25, 32, 40, 50, 62, 76, 92, 110, 132, 158],
       desc: (t) => `Attack dmg ${10 + (t + 1) * 5}`,
@@ -653,7 +704,7 @@
     },
     {
       id: "crit",
-      icon: "🎯",
+      icon: "AIM",
       label: "Deadly Aim",
       costs: [26, 34, 42, 52, 64, 78, 94, 113, 136, 162],
       desc: (t) => {
@@ -668,7 +719,7 @@
     },
     {
       id: "parrycd",
-      icon: "🛡️",
+      icon: "GRD",
       label: "Quick Guard",
       costs: [28, 36, 46, 58, 72, 88, 106, 128, 153, 182],
       desc: (t) => `Parry CD ${((1050 * 0.88 ** (t + 1)) / 1000).toFixed(2)}s`,
@@ -678,7 +729,7 @@
     },
     {
       id: "counter",
-      icon: "⚡",
+      icon: "CTR",
       label: "Long Counter",
       costs: [28, 36, 46, 58, 72, 88, 106, 128, 153, 182],
       desc: (t) => `Counter ×${(1 + 0.3 * (t + 1)).toFixed(1)}`,
@@ -688,7 +739,7 @@
     },
     {
       id: "goldmul",
-      icon: "💰",
+      icon: "GLD",
       label: "Gold Sense",
       costs: [18, 24, 31, 40, 51, 64, 79, 96, 116, 139],
       desc: (t) => `×${(1 + 0.2 * (t + 1)).toFixed(1)} gold`,
@@ -698,7 +749,7 @@
     },
     {
       id: "atkspd",
-      icon: "🌀",
+      icon: "SPD",
       label: "Blur Strike",
       costs: [30, 38, 48, 60, 74, 90, 108, 130, 155, 184],
       desc: (t) => `Atk CD ${((740 * 0.92 ** (t + 1)) / 1000).toFixed(2)}s`,
@@ -708,7 +759,7 @@
     },
     {
       id: "reach",
-      icon: "📏",
+      icon: "RCH",
       label: "Long Arm",
       costs: [22, 28, 36, 46, 58, 72, 88, 106, 128, 152],
       desc: (t) => `Attack reach +${(t + 1) * 6}px`,
@@ -859,6 +910,342 @@
     upgradeTiers[u.id] = 0;
   });
 
+  // ── NEW GAME+ DEPTH ───────────────────────────────────────────────
+  // Victory no longer wipes progress — it deepens the descent.
+  let depth = 1;
+  function roman(n) {
+    const R = [
+      [10, "X"],
+      [9, "IX"],
+      [5, "V"],
+      [4, "IV"],
+      [1, "I"],
+    ];
+    let s = "";
+    for (const [v, sym] of R)
+      while (n >= v) {
+        s += sym;
+        n -= v;
+      }
+    return s;
+  }
+
+  // ── PERSISTENCE (graceful: if storage is unavailable, the game
+  //    simply runs session-only — never crashes) ─────────────────────
+  const SAVE_KEY = "ironfall_save_v1";
+  // Lifetime statistics — persist alongside gold/upgrades
+  let meta = { bestRoom: 0, wins: 0, deaths: 0, bestParries: 0 };
+  function saveGame() {
+    try {
+      localStorage.setItem(
+        SAVE_KEY,
+        JSON.stringify({
+          g: savedGold,
+          t: upgradeTiers,
+          d: depth,
+          m: meta,
+          o: settings,
+        }),
+      );
+    } catch (e) {}
+  }
+  function loadGame() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return;
+      const s = JSON.parse(raw);
+      if (typeof s.g === "number") savedGold = Math.max(0, s.g | 0);
+      if (typeof s.d === "number") depth = clamp(s.d | 0, 1, 99);
+      if (s.t)
+        UPGRADES.forEach((u) => {
+          upgradeTiers[u.id] = clamp(s.t[u.id] | 0, 0, MAX_TIER);
+        });
+      if (s.m)
+        ["bestRoom", "wins", "deaths", "bestParries"].forEach((k) => {
+          if (typeof s.m[k] === "number") meta[k] = Math.max(0, s.m[k] | 0);
+        });
+      if (s.o)
+        ["shake", "flash", "assist", "gauge"].forEach((k) => {
+          if (typeof s.o[k] === "boolean") settings[k] = s.o[k];
+        });
+    } catch (e) {}
+  }
+  function clearSave() {
+    try {
+      localStorage.removeItem(SAVE_KEY);
+    } catch (e) {}
+  }
+  loadGame();
+
+  // ── PLAYER SETTINGS (assist & comfort, persisted) ─────────────────
+  let settings = { shake: true, flash: true, assist: false, gauge: true };
+
+  // ── GAME FEEL: HITSTOP + SCREEN SHAKE + SLOW-MO ───────────────────
+  let hitstop = 0; // ms of frozen simulation (drawing continues)
+  let shake = { t: 0, dur: 1, mag: 0 };
+  function addShake(mag, dur) {
+    if (!settings.shake) return;
+    const cur = shake.t > 0 ? shake.mag * (shake.t / shake.dur) : 0;
+    if (mag >= cur) {
+      shake.mag = mag;
+      shake.dur = dur;
+      shake.t = dur;
+    }
+  }
+  // slow motion: simulation runs at mul speed while t (real ms) remains
+  let slowmo = { t: 0, mul: 1 };
+  function addSlowmo(ms, mul) {
+    slowmo.t = ms;
+    slowmo.mul = mul;
+  }
+  // boss death cinematic overlay (real-time clock, unaffected by slow-mo)
+  let bossDeath = null; // { start, until, line }
+  const BOSS_DEATH_LINES = {
+    boss1: "The crown rolls into the dark.",
+    boss2: "The rot, at last, goes quiet.",
+    boss3: "And the stars remember their light.",
+  };
+
+  // ── CURSED DOORS (room modifiers via branching path choice) ──────
+  let curMod = null; // modifier active in the current room
+  let doorMod = null; // cursed offer rolled for the door screen
+  const CURSED_MODS = [
+    {
+      id: "bloodtax",
+      name: "BLOOD TAX",
+      desc: "Enemy damage +30%",
+      reward: "Gold +60%",
+      dmgMul: 1.3,
+      goldMul: 1.6,
+    },
+    {
+      id: "echo",
+      name: "ECHO CHAMBER",
+      desc: "Parry window −30%",
+      reward: "Gold +50%",
+      parryMul: 0.7,
+      goldMul: 1.5,
+    },
+    {
+      id: "frenzy",
+      name: "FRENZY",
+      desc: "Enemies strike 20% faster",
+      reward: "Gold +50%",
+      spdMul: 0.8,
+      goldMul: 1.5,
+    },
+    {
+      id: "lowlight",
+      name: "LOW LIGHT",
+      desc: "Darkness closes in",
+      reward: "Gold +70%",
+      goldMul: 1.7,
+      dark: true,
+    },
+  ];
+  // All gold awards flow through here: upgrade mult × cursed-room bonus × depth bonus
+  function goldGain(base) {
+    const modMul = curMod && curMod.goldMul ? curMod.goldMul : 1;
+    const depthMul = 1 + 0.25 * (depth - 1);
+    return Math.max(1, Math.round(base * P.goldMult * modMul * depthMul));
+  }
+
+  // ── DESCENT TRANSITION ────────────────────────────────────────────
+  let descend = { t: 0, dur: 1700, label: "", mod: null, room: 0 };
+  function beginDescent() {
+    const room = ROOMS[roomIdx];
+    const isBossRoom = room.enemies.some((k) => k.startsWith("boss"));
+    if (isBossRoom) curMod = null; // boss arenas are never cursed
+    const bkey = room.enemies.find((k) => k.startsWith("boss"));
+    descend = {
+      t: 0,
+      dur: bkey ? 2300 : 1900,
+      label: room.label,
+      mod: curMod ? curMod.name : null,
+      room: roomIdx,
+      frag: bkey
+        ? BOSS_FRAGMENTS[bkey]
+        : FRAGMENTS[Math.floor(Math.random() * FRAGMENTS.length)],
+    };
+    GS = "descend";
+    stopMusic();
+  }
+  function startNGPlus() {
+    depth++;
+    saveGame();
+    startNewRun();
+  }
+
+  // ── PER-RUN STATS (feeds the end-of-run summary) ──────────────────
+  let runStats;
+  function resetRunStats() {
+    runStats = {
+      kills: 0,
+      bosses: 0,
+      perfectParries: 0,
+      goldEarned: 0,
+      dmgTaken: 0,
+      lastHitBy: null,
+    };
+  }
+  resetRunStats();
+
+  // ── BOSS RELICS — run-scoped boons with a price ───────────────────
+  const RELICS = [
+    {
+      id: "blood",
+      name: "BLOOD OATH",
+      good: "+30% attack damage",
+      bad: "−20 max HP",
+      apply() {
+        P.atkDmg = Math.round(P.atkDmg * 1.3);
+        P.counterDmg = Math.round(P.counterDmg * 1.3);
+        P.maxHp = Math.max(40, P.maxHp - 20);
+        P.hp = Math.min(P.hp, P.maxHp);
+      },
+    },
+    {
+      id: "iron",
+      name: "IRON VOW",
+      good: "+40 max HP",
+      bad: "Attacks 15% slower",
+      apply() {
+        P.maxHp += 40;
+        P.hp += 40;
+        P.atkCD_base = Math.round(P.atkCD_base * 1.15);
+      },
+    },
+    {
+      id: "coin",
+      name: "HOLLOW COIN",
+      good: "+50% gold",
+      bad: "Enemies strike 10% faster",
+      apply() {
+        P.goldMult *= 1.5;
+        relicSpdMul *= 0.9;
+      },
+    },
+    {
+      id: "mirror",
+      name: "MIRROR GUARD",
+      good: "+40% parry window",
+      bad: "−15% attack damage",
+      apply() {
+        relicParryMul *= 1.4;
+        P.atkDmg = Math.max(4, Math.round(P.atkDmg * 0.85));
+        P.counterDmg = Math.max(8, Math.round(P.counterDmg * 0.85));
+      },
+    },
+    {
+      id: "ash",
+      name: "ASH HEART",
+      good: "+40% focus regen",
+      bad: "−15 max HP",
+      apply() {
+        P.focusRegen *= 1.4;
+        P.maxHp = Math.max(40, P.maxHp - 15);
+        P.hp = Math.min(P.hp, P.maxHp);
+      },
+    },
+    {
+      id: "sliver",
+      name: "VOID SLIVER",
+      good: "+10% crit chance",
+      bad: "Focus costs +20%",
+      apply() {
+        P.critChance = (P.critChance || 0) + 0.1;
+        P.focusCostMul *= 1.2;
+      },
+    },
+  ];
+  let activeRelics = []; // names, shown on HUD
+  let relicSpdMul = 1; // enemy attack-speed penalty from Hollow Coin
+  let relicParryMul = 1; // parry-window bonus from Mirror Guard
+  let relicOffer = [];
+  function offerRelics() {
+    const pool = RELICS.filter((r) => !activeRelics.includes(r.name));
+    relicOffer = [];
+    while (relicOffer.length < 3 && pool.length) {
+      relicOffer.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    }
+    GS = "relic";
+    saveGame();
+  }
+  function resetRunState() {
+    resetRunStats();
+    activeRelics = [];
+    relicSpdMul = 1;
+    relicParryMul = 1;
+  }
+
+  // ── NARRATIVE FRAGMENTS — fiction tied to mechanics ──────────────
+  const FRAGMENTS = [
+    "The dungeon rewards hesitation with pain.",
+    "Gold remembers what the body forgets.",
+    "Every scar down here is a lesson written in iron.",
+    "Below, even the silence has teeth.",
+    "The dead were knights once. They also descended.",
+    "Steel does not forgive. It only waits.",
+  ];
+  const BOSS_FRAGMENTS = {
+    boss1: "The king only kneels to perfect timing.",
+    boss2: "Pestilence does not negotiate.",
+    boss3: "Before you were born, it was already waiting.",
+  };
+
+  // ── AMBIENT DUST MOTES ────────────────────────────────────────────
+  let motes = [];
+  function initMotes() {
+    motes = [];
+    for (let i = 0; i < 16; i++)
+      motes.push({
+        x: rnd(0, W),
+        y: rnd(40, GY - 10),
+        vx: rnd(-0.12, 0.12),
+        vy: rnd(-0.05, 0.08),
+        ph: rnd(0, Math.PI * 2),
+        sz: rnd(0.7, 1.8),
+      });
+  }
+
+  // ── FOCUS EXHAUSTION FEEDBACK (throttled) ─────────────────────────
+  let focusFlash = 0,
+    lastExhaustWarn = 0,
+    lastBeat = 0,
+    lastThreat = false;
+  function focusWarn() {
+    focusFlash = 320;
+    const now = Date.now();
+    if (now - lastExhaustWarn > 650) {
+      lastExhaustWarn = now;
+      spFloat("EXHAUSTED", P.x, P.y - 80, "#b8a880", 15);
+      sfxExhaust();
+    }
+  }
+
+  // ── POSTURE — pressure builds with every hit and perfect parry ─────
+  function addPosture(en, amt) {
+    if (en.dead || en.broken) return;
+    en.posture = Math.min(en.postureMax, en.posture + amt);
+    if (en.posture >= en.postureMax) {
+      en.posture = 0;
+      en.broken = true;
+      en.state = "stunned";
+      en.stateT = Math.round(en.tmpl.stun * 1.7);
+      en.hitActive = false;
+      en.canParry = false;
+      hitstop = 110;
+      addShake(9, 360);
+      flash.c = "#ffcc44";
+      flash.t = 300;
+      spFloat("POSTURE BROKEN", en.x, en.y - 112, "#ffcc44", 26);
+      spFloat("all hits crit", en.x, en.y - 90, "#ffee99", 12);
+      spSparks(en.x, en.y - 40, 26, "#ffcc44");
+      sfxParry();
+      sfxGroundPound();
+    }
+  }
+
   let GS = "title";
   // Boss intro overlay
   let bossIntro = {
@@ -916,6 +1303,21 @@
       atkCD_base: 740,
       goldMult: 1,
       atkReach: 0,
+      maxFocus: 100,
+      focus: 100,
+      focusRegen: 18,
+      focusCostMul: 1,
+      dashT: 0,
+      dashCD: 0,
+      coyote: 0,
+      jumpBuf: 0,
+      jumpHeld: false,
+      charging: false,
+      chargeT: 0,
+      chargeNotified: false,
+      heavySwing: false,
+      wuDur: 250,
+      stDur: 210,
       dead: false,
       phase: "idle",
       phaseT: 0,
@@ -948,10 +1350,29 @@
     const scale = isBoss ? 1 : 1 + roomIdx * 0.08;
     const atkScale = isBoss ? 1 : Math.max(0.55, 1 - roomIdx * 0.045); // attack duration shrinks
     const reachMul = isBoss ? 1 : 1 + roomIdx * 0.07; // attack box gets wider each room
-    const hp = Math.round(t.hp * scale);
-    const dmg = Math.round(t.dmg * (1 + roomIdx * 0.06));
-    const atk = Math.round(t.atk * atkScale);
-    const tel = Math.round(t.tel * atkScale);
+    // New Game+ depth scaling — applies to everything, bosses included
+    const dHp = 1 + 0.5 * (depth - 1);
+    const dDmg = 1 + 0.3 * (depth - 1);
+    // Cursed door modifier for this room
+    const mDmg = curMod && curMod.dmgMul ? curMod.dmgMul : 1;
+    const mSpd = curMod && curMod.spdMul ? curMod.spdMul : 1;
+    const mPw = curMod && curMod.parryMul ? curMod.parryMul : 1;
+    const hp = Math.round(t.hp * scale * dHp);
+    const dmg = Math.round(t.dmg * (1 + roomIdx * 0.06) * dDmg * mDmg);
+    const atk = Math.round(t.atk * atkScale * mSpd * relicSpdMul);
+    const tel = Math.round(t.tel * atkScale * mSpd * relicSpdMul);
+    const parryWin = Math.max(
+      160,
+      Math.round(
+        t.parryWin * mPw * relicParryMul * (settings.assist ? 1.35 : 1),
+      ),
+    );
+    // ELITE roll — rare hardened variants from room 3 on (never bosses)
+    const elite = !isBoss && roomIdx >= 2 && Math.random() < 0.22;
+    const eHp = elite ? Math.round(hp * 1.6) : hp;
+    const eDmgV = elite ? Math.round(dmg * 1.3) : dmg;
+    const eAtkV = elite ? Math.round(atk * 0.88) : atk;
+    const eTelV = elite ? Math.round(tel * 0.88) : tel;
     // Per-type body proportions — multipliers on the base stick-figure geometry
     // [shoulderW, hipW, limbW, torsoH, headR, armExtra]
     let prop;
@@ -995,11 +1416,25 @@
       x: xPos || 650,
       y: GY,
       face: -1,
-      hp,
-      maxHp: hp,
-      dmg,
-      atk,
-      tel,
+      hp: eHp,
+      maxHp: eHp,
+      dmg: eDmgV,
+      atk: eAtkV,
+      tel: eTelV,
+      parryWin,
+      pwMul: parryWin / t.parryWin,
+      elite,
+      eliteGold: elite ? 2 : 1,
+      dispName: (elite ? "ELITE " : "") + t.name,
+      // posture: builds from hits & parries, breaking it staggers them hard
+      posture: 0,
+      postureMax: isBoss ? 150 : Math.round((70 + roomIdx * 6) * (elite ? 1.3 : 1)),
+      broken: false,
+      // per-attack variety (rolled each telegraph): "normal" | "heavy" | "feint"
+      atkKind: "normal",
+      curTel: eTelV,
+      curAtk: eAtkV,
+      curDmgMul: 1,
       reachMul, // used in eAtkBox
       scale: isBoss ? 2 : 1, // bosses are twice as big as regular enemies / player
       prop,
@@ -1024,8 +1459,9 @@
     floats = [];
     sparks = [];
     flash = { t: 0, c: "#fff" };
-    startRoom();
-    GS = "fight";
+    curMod = null;
+    resetRunState();
+    beginDescent();
   }
   function continueAfterDeath() {
     roomIdx = 0;
@@ -1035,8 +1471,9 @@
     floats = [];
     sparks = [];
     flash = { t: 0, c: "#fff" };
-    startRoom();
-    GS = "fight";
+    curMod = null;
+    resetRunState();
+    beginDescent();
   }
   function startRoom() {
     roomClearing = false;
@@ -1076,10 +1513,13 @@
         sfxBossIntro();
       }
     }
+    initMotes();
+    lastThreat = false;
     // Start biome music
     startMusic(ROOMS[roomIdx].bg);
   }
   function openShop() {
+    saveGame();
     GS = "shop";
   }
   function buyUpgrade(id) {
@@ -1094,6 +1534,7 @@
     savedGold -= cost;
     upgradeTiers[id] = cur + 1;
     u.apply(P, cur);
+    saveGame();
     sfxGoldPing();
     sfxButton();
   }
@@ -1107,18 +1548,21 @@
       ev.preventDefault();
     initAudio();
     resumeAudio();
-    if (GS === "title" && (ev.key === " " || ev.key === "Enter")) startNewRun();
-    if (GS === "win" && (ev.key === " " || ev.key === "Enter")) {
-      savedGold = 0;
-      UPGRADES.forEach((u) => (upgradeTiers[u.id] = 0));
-      GS = "title";
-      stopMusic();
+    const k = ev.key.toLowerCase();
+    if ((k === "s" || k === "shift") && !ev.repeat) tryBackstep();
+    if (GS === "title" && (ev.key === " " || ev.key === "Enter")) {
+      startNewRun();
+      GS = "prologue";
     }
+    if (GS === "prologue" && (ev.key === " " || ev.key === "Enter")) {
+      GS = "descend";
+    }
+    if (GS === "win" && (ev.key === " " || ev.key === "Enter")) startNGPlus();
     if (ev.key.toLowerCase() === "m") {
       muted = !muted;
       if (masterGain) masterGain.gain.value = muted ? 0 : 0.6;
       const mb = document.getElementById("mute-btn");
-      if (mb) mb.textContent = muted ? "🔇 Muted" : "🔊 Sound";
+      if (mb) mb.textContent = muted ? "SOUND OFF" : "SOUND ON";
     }
   });
   document.addEventListener("keyup", (ev) => {
@@ -1139,14 +1583,38 @@
     const mx = (ev.clientX - r.left) * (W / r.width),
       my = (ev.clientY - r.top) * (H / r.height);
     if (GS === "title") {
+      if (mx >= 16 && mx <= 108 && my >= H - 42 && my <= H - 18) {
+        sfxButton();
+        GS = "options";
+        return;
+      }
       startNewRun();
+      GS = "prologue";
+      return;
+    }
+    if (GS === "options") {
+      hitTestOptions(mx, my);
+      return;
+    }
+    if (GS === "prologue") {
+      sfxButton();
+      GS = "descend";
+      return;
+    }
+    if (GS === "relic") {
+      hitTestRelic(mx, my);
       return;
     }
     if (GS === "win") {
-      savedGold = 0;
-      UPGRADES.forEach((u) => (upgradeTiers[u.id] = 0));
-      GS = "title";
-      stopMusic();
+      hitTestWin(mx, my);
+      return;
+    }
+    if (GS === "doors") {
+      hitTestDoors(mx, my);
+      return;
+    }
+    if (GS === "descend") {
+      descend.t = descend.dur; // click to skip
       return;
     }
     if (GS === "gameover") {
@@ -1157,14 +1625,48 @@
       hitTestShop(mx, my);
       return;
     }
-    if (GS === "fight") tryAttack();
+    if (GS === "fight") beginCharge();
+  });
+  cv.addEventListener("mouseup", (ev) => {
+    if (ev.button !== 0) return;
+    if (GS === "fight" && P) releaseCharge();
   });
 
-  function tryAttack() {
+  function beginCharge() {
     if (GS !== "fight" || P.dead || P.atkCD > 0 || P.phase !== "idle") return;
+    if (P.focus < 20 * P.focusCostMul) {
+      focusWarn();
+      return;
+    }
+    P.charging = true;
+    P.chargeT = 0;
+    P.chargeNotified = false;
+  }
+  function releaseCharge() {
+    if (!P || !P.charging) return;
+    P.charging = false;
+    tryAttack(P.chargeT >= 450);
+  }
+  function tryAttack(heavy) {
+    if (GS !== "fight" || P.dead || P.atkCD > 0 || P.phase !== "idle") return;
+    let cost = (heavy ? 32 : 20) * P.focusCostMul;
+    if (heavy && P.focus < cost && P.focus >= 20 * P.focusCostMul) {
+      // not enough left for the heavy — it comes out light
+      heavy = false;
+      cost = 20 * P.focusCostMul;
+      spFloat("TOO TIRED \u2014 light blow", P.x, P.y - 80, "#b8a880", 12);
+    }
+    if (P.focus < cost) {
+      focusWarn();
+      return;
+    }
+    P.focus -= cost;
+    P.heavySwing = !!heavy;
+    P.wuDur = heavy ? 330 : 250;
+    P.stDur = heavy ? 240 : 210;
     P.phase = "windup";
-    P.phaseT = 250;
-    P.atkCD = P.atkCD_base;
+    P.phaseT = P.wuDur;
+    P.atkCD = P.atkCD_base * (heavy ? 1.25 : 1);
     P.hitDone = false;
     P.wStart = P.swordAng;
     P.wTarget = W_ANG;
@@ -1172,19 +1674,56 @@
     P.slashAlpha = 0;
     P.slashFrozen = false;
     // Play swing sound at strike moment (after windup)
-    setTimeout(() => {
-      if (GS === "fight" && !P.dead) sfxSwordSwing();
-    }, 230);
+    setTimeout(
+      () => {
+        if (GS === "fight" && !P.dead) sfxSwordSwing();
+      },
+      P.wuDur - 20,
+    );
   }
   function tryParry() {
     if (GS !== "fight" || P.dead || P.parryCD > 0 || P.parrying) return;
+    const cost = 15 * P.focusCostMul;
+    if (P.focus < cost) {
+      focusWarn();
+      return;
+    }
+    P.focus -= cost;
     P.parrying = true;
     P.parryT = 360;
     P.parryCD = P.parryCD_base;
     const en = getE();
     if (!en || en.dead) return;
+    const st = en.state;
+    const attacking = st === "attack" || st === "slash2_atk";
     const inRange = overlaps(eAtkBox(en), pBox());
-    if (en.canParry && inRange) {
+    // Ground pound is unblockable — teach the dodge instead
+    if (st === "pound_tel" || st === "pound_strike") {
+      spFloat("UNBLOCKABLE — JUMP!", P.x, P.y - 80, "#aaff44", 16);
+      sfxButton();
+      return;
+    }
+    if ((en.canParry || attacking) && !inRange) {
+      spFloat("OUT OF RANGE", P.x, P.y - 80, "#ff6633", 15);
+      sfxButton();
+      return;
+    }
+    if (!inRange) return;
+    // ── Grade the timing ──
+    let grade = null;
+    if (st === "telegraph" || st === "slash2_tel") {
+      grade = en.canParry ? "perfect" : "early";
+    } else if (attacking) {
+      const dur =
+        st === "slash2_atk"
+          ? Math.round((en.atk || en.tmpl.atk) * 0.8)
+          : en.curAtk || en.atk || en.tmpl.atk;
+      const elapsed = dur - en.stateT;
+      grade = elapsed <= (settings.assist ? 220 : 150) ? "perfect" : "good";
+    } else if (st === "recovery") {
+      grade = "late";
+    }
+    if (grade === "perfect") {
       en.state = "stunned";
       en.stateT = en.tmpl.stun;
       en.hitActive = false;
@@ -1193,17 +1732,65 @@
       P.iframes = 900;
       flash.c = "#44ffdd";
       flash.t = 420;
-      const g = Math.round(en.tmpl.parryGold * P.goldMult);
+      hitstop = 90;
+      addShake(8, 320);
+      const g = goldGain(en.tmpl.parryGold * (en.eliteGold || 1));
       savedGold += g;
-      spFloat("PERFECT PARRY!", W / 2, H / 2 - 50, "#00ffcc", 40);
+      addPosture(en, 30);
+      P.focus = Math.min(P.maxFocus, P.focus + 35);
+      runStats.perfectParries++;
+      runStats.goldEarned += g;
+      spFloat("PERFECT PARRY", W / 2, H / 2 - 50, "#00ffcc", 40);
       spFloat("+" + g + " GOLD", W / 2, H / 2 + 4, "#ffee00", 18);
+      spFloat("COUNTER READY", W / 2, H / 2 + 28, "#ffee00", 14);
       spSparks(en.x, en.y - 35, 22, "#00ffee");
       sfxParry();
       sfxGoldPing();
-    } else if (en.canParry && !inRange) {
-      spFloat("TOO FAR!", P.x, P.y - 80, "#ff6633", 16);
+    } else if (grade === "good") {
+      // Late but functional: blocks the blow, no counter window
+      en.hitActive = false;
+      P.iframes = 450;
+      flash.c = "#88aacc";
+      flash.t = 160;
+      addShake(3, 180);
+      P.focus = Math.min(P.maxFocus, P.focus + 12);
+      const g = goldGain(Math.max(1, Math.round(en.tmpl.parryGold / 3)));
+      savedGold += g;
+      runStats.goldEarned += g;
+      spFloat("GOOD — BLOCKED", P.x, P.y - 88, "#99ccee", 20);
+      spFloat("+" + g + "g", P.x, P.y - 68, "#aa9933", 12);
+      spSparks(P.x + P.face * 14, P.y - 38, 9, "#88bbee");
+      sfxParry();
+    } else if (grade === "early") {
+      spFloat("TOO EARLY", P.x, P.y - 80, "#ff9944", 16);
+      sfxButton();
+    } else if (grade === "late") {
+      spFloat("TOO LATE", P.x, P.y - 80, "#ff5544", 16);
       sfxButton();
     }
+  }
+  function tryBackstep() {
+    if (
+      GS !== "fight" ||
+      P.dead ||
+      !P.ground ||
+      P.dashT > 0 ||
+      P.dashCD > 0 ||
+      P.phase === "windup" ||
+      P.phase === "strike"
+    )
+      return;
+    const cost = 25 * P.focusCostMul;
+    if (P.focus < cost) {
+      focusWarn();
+      return;
+    }
+    P.focus -= cost;
+    P.dashT = 180;
+    P.dashCD = 900;
+    P.iframes = Math.max(P.iframes, 280);
+    spSparks(P.x + P.face * 8, P.y - 22, 7, "#7788bb");
+    sfxDash();
   }
   function spFloat(txt, x, y, c, sz) {
     floats.push({
@@ -1237,7 +1824,7 @@
   }
   function pAtkBox() {
     const d = P.face,
-      rch = 48 + P.atkReach;
+      rch = 48 + P.atkReach + (P.heavySwing ? 12 : 0);
     return { x: P.x + (d > 0 ? 8 : -(8 + rch)), y: P.y - 58, w: rch, h: 44 };
   }
   function eBox(en) {
@@ -1263,6 +1850,14 @@
   }
 
   function update(dt) {
+    if (GS === "descend") {
+      descend.t += dt;
+      if (descend.t >= descend.dur) {
+        startRoom();
+        GS = "fight";
+      }
+      return;
+    }
     if (GS !== "fight") return;
     if (bossIntro.active) {
       bossIntro.t += dt;
@@ -1273,27 +1868,57 @@
     enemies.forEach((en) => {
       if (!en.dead) updE(en, dt);
     });
+    const threat = enemies.some(
+      (e) =>
+        !e.dead &&
+        [
+          "telegraph",
+          "attack",
+          "slash2_tel",
+          "slash2_atk",
+          "pound_tel",
+          "pound_strike",
+        ].includes(e.state),
+    );
+    if (threat !== lastThreat) {
+      musicTension(threat);
+      lastThreat = threat;
+    }
     checkHits();
     if (enemies[activeEnemyIdx]?.dead) {
       const nxt = enemies.findIndex((e) => !e.dead);
       if (nxt >= 0) activeEnemyIdx = nxt;
     }
+    const fxStep = dt / 16.667;
     floats.forEach((f) => {
-      f.y += f.vy;
+      f.y += f.vy * fxStep;
       f.life -= dt;
     });
     floats = floats.filter((f) => f.life > 0);
     sparks.forEach((s) => {
-      s.x += s.vx;
-      s.y += s.vy;
-      s.vy += 0.18;
+      s.x += s.vx * fxStep;
+      s.y += s.vy * fxStep;
+      s.vy += 0.18 * fxStep;
       s.life -= dt;
     });
     sparks = sparks.filter((s) => s.life > 0);
+    motes.forEach((m) => {
+      m.x += m.vx * fxStep;
+      m.y += m.vy * fxStep + Math.sin(Date.now() / 1400 + m.ph) * 0.04 * fxStep;
+      if (m.x < -4) m.x = W + 4;
+      if (m.x > W + 4) m.x = -4;
+      if (m.y < 30) m.y = GY - 12;
+      if (m.y > GY) m.y = 40;
+    });
     if (flash.t > 0) flash.t -= dt;
+    if (focusFlash > 0) focusFlash -= dt;
     if (P.hp <= 0 && !P.dead) {
       P.dead = true;
       P.hp = 0;
+      meta.deaths++;
+      meta.bestRoom = Math.max(meta.bestRoom, roomIdx + 1);
+      meta.bestParries = Math.max(meta.bestParries, runStats.perfectParries);
+      saveGame();
       stopMusic();
       sfxDefeat();
       setTimeout(() => {
@@ -1303,17 +1928,32 @@
     if (!roomClearing && enemies.length > 0 && enemies.every((e) => e.dead)) {
       roomClearing = true;
       if (roomIdx >= ROOMS.length - 1) {
+        meta.wins++;
+        meta.bestRoom = ROOMS.length;
+        meta.bestParries = Math.max(
+          meta.bestParries,
+          runStats.perfectParries,
+        );
+        saveGame();
         stopMusic();
         sfxVictory();
         setTimeout(() => {
           GS = "win";
-        }, 1800);
-      } else
-        setTimeout(() => {
-          roomIdx++;
-          stopMusic();
-          openShop();
-        }, 1400);
+        }, 2600);
+      } else {
+        const wasBoss = ROOMS[roomIdx].enemies.some((k) =>
+          k.startsWith("boss"),
+        );
+        setTimeout(
+          () => {
+            roomIdx++;
+            stopMusic();
+            if (wasBoss) offerRelics();
+            else openShop();
+          },
+          wasBoss ? 2600 : 1400,
+        );
+      }
     }
   }
   function updP(dt) {
@@ -1326,9 +1966,17 @@
       P.parryT -= dt;
       if (P.parryT <= 0) P.parrying = false;
     }
-    const WU = 250,
-      ST = 210,
+    const WU = P.wuDur || 250,
+      ST = P.stDur || 210,
       RC = 200;
+    if (P.charging) {
+      P.chargeT += dt;
+      if (!P.chargeNotified && P.chargeT >= 450) {
+        P.chargeNotified = true;
+        spFloat("HEAVY READY", P.x, P.y - 86, "#aaddff", 12);
+        sfxButton();
+      }
+    }
     if (P.phase === "windup") {
       P.phaseT -= dt;
       P.swordAng = lerp(P.wStart, W_ANG, easeIn(1 - P.phaseT / WU));
@@ -1357,36 +2005,88 @@
       if (P.slashFrozen) P.slashAlpha = lerp(0.45, 0, t);
       if (P.phaseT <= 0) {
         P.phase = "idle";
+        P.heavySwing = false;
         P.slashAlpha = 0;
         P.slashFrozen = false;
       }
     } else {
-      P.swordAng = lerp(P.swordAng, 0.38, 0.1);
+      P.swordAng = lerp(P.swordAng, P.charging ? -0.7 : 0.38, 0.1);
       P.slashAlpha = 0;
     }
-    if (P.phase !== "windup" && P.phase !== "strike") {
-      P.vx = 0;
+    // ── MOVEMENT (frame-rate independent) ──
+    // `step` normalises to a 60fps baseline so the game plays identically
+    // on 60 / 120 / 144 Hz displays.
+    const step = dt / 16.667;
+    const wasGround = P.ground;
+    if (P.ground) P.coyote = 90;
+    else if (P.coyote > 0) P.coyote -= dt;
+    if (P.jumpBuf > 0) P.jumpBuf -= dt;
+    if (P.dashCD > 0) P.dashCD -= dt;
+    // Focus regenerates constantly; a touch faster while standing ground
+    const regenMul = P.ground && Math.abs(P.vx) < 0.3 ? 1.25 : 1;
+    P.focus = Math.min(
+      P.maxFocus,
+      P.focus + P.focusRegen * regenMul * (dt / 1000),
+    );
+    const doJump = () => {
+      P.vy = JF;
+      P.ground = false;
+      P.coyote = 0;
+      P.jumpBuf = 0;
+      sfxJump();
+    };
+    if (P.dashT > 0) {
+      // backstep: brief burst away from facing, eases out
+      P.dashT -= dt;
+      P.vx = -P.face * 5.4 * (0.4 + 0.6 * Math.max(0, P.dashT / 180));
+    } else if (P.phase !== "windup" && P.phase !== "strike") {
+      let tgt = 0;
       if (keys["a"]) {
-        P.vx = -SPD;
+        tgt -= SPD;
         P.face = -1;
       }
       if (keys["d"]) {
-        P.vx = SPD;
+        tgt += SPD;
         P.face = 1;
       }
-      if ((keys["w"] || keys[" "]) && P.ground) {
-        P.vy = JF;
-        P.ground = false;
-        sfxJump();
+      if (P.charging) tgt *= 0.35;
+      // acceleration: strong grip on the ground, looser in the air
+      const grip = P.ground ? 0.34 : 0.14;
+      P.vx = lerp(P.vx, tgt, 1 - Math.pow(1 - grip, step));
+      if (tgt === 0 && Math.abs(P.vx) < 0.06) P.vx = 0;
+      const wantJump = keys["w"] || keys[" "];
+      if (wantJump && !P.jumpHeld) {
+        if (P.ground || P.coyote > 0) doJump();
+        else P.jumpBuf = 130; // queue it — fires the instant we land
       }
-    } else P.vx = 0;
-    P.vy += GRAV;
-    P.x = clamp(P.x + P.vx, 30, W - 30);
-    P.y += P.vy;
+      P.jumpHeld = wantJump;
+    } else P.vx = lerp(P.vx, 0, 1 - Math.pow(1 - 0.3, step));
+    // gravity with feel multipliers: releasing jump cuts the arc short,
+    // and falling is heavier than rising — kills the floatiness
+    let g = GRAV;
+    if (P.vy < 0 && !(keys["w"] || keys[" "])) g = GRAV * 2.2;
+    else if (P.vy > 0) g = GRAV * 1.35;
+    P.vy += g * step;
+    P.x = clamp(P.x + P.vx * step, 30, W - 30);
+    P.y += P.vy * step;
     if (P.y >= GY) {
+      const fallSpd = P.vy;
       P.y = GY;
       P.vy = 0;
       P.ground = true;
+      if (!wasGround) {
+        if (fallSpd > 4.5) spSparks(P.x, GY - 2, 5, "#55607a"); // landing dust
+        if (P.jumpBuf > 0 && (keys["w"] || keys[" "])) doJump();
+      }
+    }
+    // low-HP state: heartbeat
+    if (!P.dead && P.hp > 0 && P.hp / P.maxHp < 0.25) {
+      const now = Date.now();
+      const interval = P.hp / P.maxHp < 0.12 ? 620 : 950;
+      if (now - lastBeat > interval) {
+        lastBeat = now;
+        sfxHeartbeat();
+      }
     }
   }
   function updE(en, dt) {
@@ -1401,21 +2101,55 @@
         en.canParry = false;
         if (en.stateT <= 0) {
           en.state = "telegraph";
-          en.stateT = eTel;
+          // roll this attack's pattern — bosses keep their scripted moves
+          if (t.bossType) {
+            en.atkKind = "normal";
+            en.curTel = eTel;
+            en.curAtk = eAtk;
+            en.curDmgMul = 1;
+          } else {
+            const r = Math.random();
+            if (roomIdx >= 1 && r < 0.12) {
+              en.atkKind = "feint"; // fast windup that aborts — punishes panic
+              en.curTel = Math.round(eTel * 0.55);
+              en.curDmgMul = 1;
+            } else if (r < 0.34) {
+              en.atkKind = "heavy"; // slower, harder, fairer window
+              en.curTel = Math.round(eTel * 1.55);
+              en.curAtk = Math.round(eAtk * 1.25);
+              en.curDmgMul = 1.5;
+            } else {
+              en.atkKind = "normal";
+              en.curTel = eTel;
+              en.curAtk = eAtk;
+              en.curDmgMul = 1;
+            }
+          }
+          en.stateT = en.curTel;
           en.wStart = en.swordAng;
         }
         break;
-      case "telegraph":
+      case "telegraph": {
         en.hitActive = false;
-        en.canParry = en.stateT <= t.parryWin;
+        const pw =
+          (en.parryWin || t.parryWin) * (en.atkKind === "heavy" ? 1.2 : 1);
+        en.canParry = en.atkKind !== "feint" && en.stateT <= pw;
+        // feint: the windup collapses right before the window opens
+        if (en.atkKind === "feint" && en.stateT <= pw * 0.7) {
+          en.state = "recovery";
+          en.stateT = Math.round(t.rec * 0.55);
+          spFloat("FEINT", en.x, en.y - 96, "#cc88ff", 14);
+          break;
+        }
         if (en.stateT <= 0) {
           en.state = "attack";
-          en.stateT = eAtk;
+          en.stateT = en.curAtk;
           en.poundDone = false;
           en.slash2Done = false;
           sfxEnemySwing(t.bossType);
         }
         break;
+      }
       case "attack":
         en.hitActive = true;
         en.canParry = true;
@@ -1456,6 +2190,7 @@
           en.poundDone = false;
           flash.c = "#88ff44";
           flash.t = 140;
+          addShake(9, 380);
           spSparks(en.x, GY - 4, 24, "#77dd33");
           sfxGroundPound();
         }
@@ -1471,9 +2206,16 @@
           // Ground pound only hits if player is on the ground (jumping dodges it!)
           if (P.iframes <= 0 && !P.dead && P.ground && dx <= poundR) {
             P.hp = Math.max(0, P.hp - poundDmg);
+            runStats.dmgTaken += poundDmg;
+            runStats.lastHitBy = {
+              name: (en.tmpl.name || "") + " (ground pound)",
+              room: roomIdx + 1,
+            };
             P.iframes = 700;
             flash.c = "#88ff44";
             flash.t = 220;
+            hitstop = 50;
+            addShake(11, 420);
             spFloat("GROUND POUND -" + poundDmg, P.x, P.y - 92, "#aaff44", 18);
             spSparks(P.x, P.y - 20, 12, "#aaff66");
             sfxHurt();
@@ -1488,7 +2230,7 @@
       // Boss 3 second slash: quick re-windup then a faster attack
       case "slash2_tel":
         en.hitActive = false;
-        en.canParry = en.stateT <= 200; // tight parry window
+        en.canParry = en.stateT <= Math.round(200 * (en.pwMul || 1)); // tight parry window
         if (en.stateT <= 0) {
           en.state = "slash2_atk";
           en.stateT = Math.round(eAtk * 0.8);
@@ -1517,15 +2259,27 @@
         en.hitActive = false;
         en.canParry = false;
         if (en.stateT <= 0) {
+          en.broken = false;
           en.state = "idle";
           en.stateT = t.idle;
         }
         break;
     }
+    // posture pressure bleeds off while they are free to act
+    if (en.state !== "stunned" && en.posture > 0)
+      en.posture = Math.max(0, en.posture - 7 * (dt / 1000));
     if (en.state === "telegraph")
-      en.swordAng = lerp(en.wStart, W_ANG, easeIn(1 - en.stateT / eTel));
+      en.swordAng = lerp(
+        en.wStart,
+        en.atkKind === "heavy" ? W_ANG * 1.12 : W_ANG,
+        easeIn(1 - en.stateT / (en.curTel || eTel)),
+      );
     else if (en.state === "attack")
-      en.swordAng = lerp(W_ANG, S_ANG, easeOut(1 - en.stateT / eAtk));
+      en.swordAng = lerp(
+        en.atkKind === "heavy" ? W_ANG * 1.12 : W_ANG,
+        S_ANG,
+        easeOut(1 - en.stateT / (en.curAtk || eAtk)),
+      );
     else if (en.state === "slash2_tel")
       en.swordAng = lerp(en.wStart, W_ANG, easeIn(1 - en.stateT / 260));
     else if (en.state === "slash2_atk")
@@ -1558,11 +2312,15 @@
       !P.dead &&
       overlaps(eAtkBox(en), pBox())
     ) {
-      const eDmg = en.dmg || en.tmpl.dmg;
+      const eDmg = Math.round((en.dmg || en.tmpl.dmg) * (en.curDmgMul || 1));
       P.hp = Math.max(0, P.hp - eDmg);
+      runStats.dmgTaken += eDmg;
+      runStats.lastHitBy = { name: en.tmpl.name, room: roomIdx + 1 };
       P.iframes = 700;
       flash.c = "#ff2200";
       flash.t = 180;
+      hitstop = 45;
+      addShake(6, 280);
       spFloat("-" + eDmg, P.x, P.y - 75, "#ff5544", 18);
       spSparks(P.x, P.y - 28, 9, "#ff3300");
       en.hitActive = false;
@@ -1572,17 +2330,26 @@
       enemies.forEach((tgt) => {
         if (tgt.dead || !overlaps(pAtkBox(), eBox(tgt))) return;
         const isC = P.counter > 0,
-          baseDmg = isC ? P.counterDmg : P.atkDmg;
-        const isCrit = Math.random() < (P.critChance || 0);
+          isHeavy = P.heavySwing,
+          baseDmg = Math.round(
+            (isC ? P.counterDmg : P.atkDmg) * (isHeavy ? 1.85 : 1),
+          );
+        // a broken enemy takes nothing but critical hits
+        const isCrit = tgt.broken || Math.random() < (P.critChance || 0);
         const dmg = isCrit ? Math.round(baseDmg * (P.critMult || 1)) : baseDmg;
         tgt.hp = Math.max(0, tgt.hp - dmg);
+        addPosture(tgt, isHeavy ? 26 : isC ? 22 : isCrit ? 14 : 10);
         P.hitDone = true;
-        const g = Math.round(
-          (isC ? tgt.tmpl.counterGold : tgt.tmpl.hitGold) * P.goldMult,
+        const g = goldGain(
+          (isC ? tgt.tmpl.counterGold : tgt.tmpl.hitGold) *
+            (tgt.eliteGold || 1),
         );
         savedGold += g;
+        runStats.goldEarned += g;
         flash.c = isC ? "#ffee00" : isCrit ? "#ff88ff" : "#cce4ff";
         flash.t = isC ? 260 : isCrit ? 180 : 120;
+        hitstop = isC ? 70 : isCrit ? 55 : 22;
+        addShake(isC ? 5 : isCrit ? 4 : 2, isC ? 240 : 180);
         if (isC) {
           const label = isCrit ? "CRIT COUNTER!" : "COUNTER!";
           spFloat(label + " -" + dmg, tgt.x, tgt.y - 92, "#ffee00", 26);
@@ -1603,8 +2370,23 @@
         }
         if (tgt.hp <= 0) {
           tgt.dead = true;
-          const kg = Math.round(tgt.tmpl.killGold * P.goldMult);
+          const isBossKill = !!tgt.tmpl.bossType;
+          hitstop = isBossKill ? 150 : 80;
+          addShake(isBossKill ? 12 : 7, isBossKill ? 500 : 300);
+          const kg = goldGain(tgt.tmpl.killGold * (tgt.eliteGold || 1));
           savedGold += kg;
+          runStats.goldEarned += kg;
+          runStats.kills++;
+          if (isBossKill) {
+            runStats.bosses++;
+            // boss death cinematic: time crawls, the line lands
+            addSlowmo(1500, 0.22);
+            bossDeath = {
+              start: Date.now(),
+              until: Date.now() + 2300,
+              line: BOSS_DEATH_LINES[tgt.tmpl.bossType] || "",
+            };
+          }
           spFloat("SLAIN +" + kg + "G", tgt.x, tgt.y - 108, "#ffee00", 24);
           spSparks(tgt.x, tgt.y - 40, 30, "#ff8800");
           sfxEnemyDie(tgt.tmpl.bossType);
@@ -1641,8 +2423,58 @@
       by = H - 44;
     if (mx >= bx && mx <= bx + 120 && my >= by && my <= by + 30) {
       sfxButton();
-      startRoom();
-      GS = "fight";
+      const room = ROOMS[roomIdx];
+      const isBoss = room.enemies.some((k) => k.startsWith("boss"));
+      if (isBoss) {
+        curMod = null;
+        beginDescent();
+      } else {
+        doorMod = CURSED_MODS[Math.floor(Math.random() * CURSED_MODS.length)];
+        GS = "doors";
+      }
+    }
+  }
+  function hitTestDoors(mx, my) {
+    const dw = 190,
+      dh = 230,
+      dy = 130;
+    const lx = W / 2 - 30 - dw,
+      rx = W / 2 + 30;
+    if (mx >= lx && mx <= lx + dw && my >= dy && my <= dy + dh) {
+      curMod = null;
+      sfxButton();
+      beginDescent();
+    } else if (mx >= rx && mx <= rx + dw && my >= dy && my <= dy + dh) {
+      curMod = doorMod;
+      sfxButton();
+      beginDescent();
+    }
+  }
+  function hitTestWin(mx, my) {
+    // Descend deeper (New Game+)
+    if (
+      mx >= W / 2 - 110 &&
+      mx <= W / 2 + 110 &&
+      my >= H / 2 + 66 &&
+      my <= H / 2 + 102
+    ) {
+      sfxButton();
+      startNGPlus();
+      return;
+    }
+    // Reset everything
+    if (
+      mx >= W / 2 - 50 &&
+      mx <= W / 2 + 50 &&
+      my >= H / 2 + 114 &&
+      my <= H / 2 + 140
+    ) {
+      savedGold = 0;
+      depth = 1;
+      UPGRADES.forEach((u) => (upgradeTiers[u.id] = 0));
+      clearSave();
+      GS = "title";
+      stopMusic();
     }
   }
   function hitTestOver(mx, my) {
@@ -1662,7 +2494,9 @@
       my <= H / 2 + 130
     ) {
       savedGold = 0;
+      depth = 1;
       UPGRADES.forEach((u) => (upgradeTiers[u.id] = 0));
+      clearSave();
       GS = "title";
     }
   }
@@ -1694,6 +2528,36 @@
       drawShop();
       cx.restore();
       return;
+    }
+    if (GS === "prologue") {
+      drawPrologue();
+      cx.restore();
+      return;
+    }
+    if (GS === "options") {
+      drawOptions();
+      cx.restore();
+      return;
+    }
+    if (GS === "relic") {
+      drawRelic();
+      cx.restore();
+      return;
+    }
+    if (GS === "doors") {
+      drawDoors();
+      cx.restore();
+      return;
+    }
+    if (GS === "descend") {
+      drawDescend();
+      cx.restore();
+      return;
+    }
+    // screen shake — random offset that decays with the timer
+    if (shake.t > 0) {
+      const sm = shake.mag * (shake.t / shake.dur);
+      cx.translate(rnd(-sm, sm), rnd(-sm, sm));
     }
     drawBG();
     if (P.phase === "strike") {
@@ -1749,14 +2613,47 @@
     drawSparks();
     if (flash.t > 0) {
       cx.save();
-      cx.globalAlpha = (flash.t / 420) * 0.25;
+      cx.globalAlpha = (flash.t / 420) * (settings.flash ? 0.25 : 0.07);
       cx.fillStyle = flash.c;
       cx.fillRect(0, 0, W, H);
       cx.restore();
     }
+    // LOW LIGHT modifier — darkness presses in around the knight
+    if (curMod && curMod.dark && P) {
+      const lg = cx.createRadialGradient(
+        P.x,
+        P.y - 30,
+        40,
+        P.x,
+        P.y - 30,
+        235,
+      );
+      lg.addColorStop(0, "rgba(0,0,0,0)");
+      lg.addColorStop(0.55, "rgba(2,2,6,0.55)");
+      lg.addColorStop(1, "rgba(2,2,6,0.93)");
+      cx.fillStyle = lg;
+      cx.fillRect(0, 0, W, H);
+    }
+    // low-HP state — pulsing blood vignette
+    if (P && !P.dead && P.hp / P.maxHp < 0.25) {
+      const hb = 0.5 + 0.5 * Math.sin(Date.now() / 300);
+      const vg = cx.createRadialGradient(
+        W / 2,
+        H / 2,
+        H * 0.36,
+        W / 2,
+        H / 2,
+        H * 0.75,
+      );
+      vg.addColorStop(0, "rgba(120,0,0,0)");
+      vg.addColorStop(1, "rgba(120,0,0," + (0.2 + hb * 0.16) + ")");
+      cx.fillStyle = vg;
+      cx.fillRect(0, 0, W, H);
+    }
     drawHUD();
-    drawParryGauge();
+    if (settings.gauge) drawParryGauge();
     drawFloats();
+    if (bossDeath) drawBossDeath();
     if (bossIntro.active) drawBossIntro();
     cx.restore(); // end DPI scale transform
   }
@@ -1822,8 +2719,26 @@
       b = BGS[room.bg] || BGS.dungeon;
     cx.fillStyle = b.sky;
     cx.fillRect(0, 0, W, H);
+    // parallax — layers drift against the knight's position to fake depth
+    const plx = GS === "fight" && P ? P.x - W / 2 : 0;
+    cx.save();
+    cx.globalAlpha = 0.45;
+    for (let i = 0; i < 9; i++) {
+      const ax = -50 + i * 112 - plx * 0.05,
+        aw = 58,
+        ah = 126;
+      cx.fillStyle = b.arch;
+      cx.beginPath();
+      cx.moveTo(ax, GY + 4);
+      cx.lineTo(ax, GY - ah);
+      cx.arc(ax + aw / 2, GY - ah, aw / 2, Math.PI, 0);
+      cx.lineTo(ax + aw, GY + 4);
+      cx.closePath();
+      cx.fill();
+    }
+    cx.restore();
     for (let i = 0; i < 5; i++) {
-      const ax = 50 + i * 155,
+      const ax = 50 + i * 155 - plx * 0.015,
         aw = 100,
         ah = 210;
       cx.fillStyle = b.arch;
@@ -1869,6 +2784,16 @@
       cx.lineTo(W, GY + i * 18);
       cx.stroke();
     }
+    // dust motes drifting through torchlight
+    cx.save();
+    motes.forEach((m) => {
+      cx.globalAlpha = 0.05 + 0.05 * (1 + Math.sin(Date.now() / 900 + m.ph)) * 0.5;
+      cx.fillStyle = "#c8b890";
+      cx.beginPath();
+      cx.arc(m.x, m.y, m.sz, 0, Math.PI * 2);
+      cx.fill();
+    });
+    cx.restore();
     cx.fillStyle = "rgba(255,255,255,0.14)";
     cx.font = "bold 11px monospace";
     cx.textAlign = "center";
@@ -1877,6 +2802,11 @@
       W / 2,
       20,
     );
+    if (curMod) {
+      cx.fillStyle = "rgba(204,68,68,0.75)";
+      cx.font = "bold 9px monospace";
+      cx.fillText("⟨ " + curMod.name + " — " + curMod.reward + " ⟩", W / 2, 33);
+    }
   }
 
   function drawFig(en, role) {
@@ -2207,6 +3137,16 @@
         cx.stroke();
       }
     }
+    if (isP && P.charging) {
+      const cp = Math.min(1, P.chargeT / 450);
+      cx.save();
+      cx.globalAlpha = 0.3 + 0.25 * Math.sin(Date.now() / 60) + cp * 0.2;
+      cx.fillStyle = cp >= 1 ? "#ffffff" : "#88bbff";
+      cx.beginPath();
+      cx.arc(tipX, tipY, 3 + cp * 5.5, 0, Math.PI * 2);
+      cx.fill();
+      cx.restore();
+    }
     cx.fillStyle = lightC;
     cx.beginPath();
     cx.ellipse(swX, swY - 2, 7, 5, ang, 0, Math.PI * 2);
@@ -2242,6 +3182,25 @@
       cx.arc(0, headCY, headR + 14, 0, Math.PI * 2);
       cx.fill();
       cx.restore();
+    }
+    if (!isP && en.elite) {
+      // gilded crown + faint aura mark the elite
+      cx.save();
+      cx.globalAlpha = 0.16 + 0.08 * Math.sin(Date.now() / 220);
+      cx.fillStyle = "#ffcc44";
+      cx.beginPath();
+      cx.arc(0, headCY, headR + 12, 0, Math.PI * 2);
+      cx.fill();
+      cx.restore();
+      cx.fillStyle = "#d4a832";
+      [-6, 0, 6].forEach((sx, i) => {
+        cx.beginPath();
+        cx.moveTo(sx - 2.5, headCY - headR - 1);
+        cx.lineTo(sx, headCY - headR - (i === 1 ? 9 : 6));
+        cx.lineTo(sx + 2.5, headCY - headR - 1);
+        cx.closePath();
+        cx.fill();
+      });
     }
     cx.fillStyle = lightC;
     cx.beginPath();
@@ -3175,6 +4134,27 @@
     }
   }
 
+  function drawBossDeath() {
+    const now = Date.now();
+    if (now >= bossDeath.until) {
+      bossDeath = null;
+      return;
+    }
+    const prog = (now - bossDeath.start) / (bossDeath.until - bossDeath.start);
+    const a = prog < 0.2 ? prog / 0.2 : prog > 0.75 ? (1 - prog) / 0.25 : 1;
+    cx.save();
+    // the world dims and drains
+    cx.globalAlpha = a * 0.55;
+    cx.fillStyle = "#000";
+    cx.fillRect(0, 0, W, H);
+    cx.globalAlpha = a;
+    cx.textAlign = "center";
+    cx.fillStyle = "#cfd6f2";
+    cx.font = "italic 22px Georgia, serif";
+    cx.fillText("\u201C" + bossDeath.line + "\u201D", W / 2, H / 2 - 8);
+    cx.restore();
+  }
+
   function drawSparks() {
     sparks.forEach((s) => {
       const a = s.life / 900;
@@ -3220,25 +4200,77 @@
       BW,
       BH,
       P.hp / P.maxHp,
-      "#2255cc",
+      P.hp / P.maxHp < 0.25 ? "#aa1122" : "#2255cc",
       "HP " + Math.ceil(P.hp) + "/" + P.maxHp,
+    );
+    // FOCUS — bone-coloured stamina bar; flashes red when an action is refused
+    const lowFocus = P.focus < 22;
+    bar(
+      12,
+      27,
+      BW,
+      9,
+      P.focus / P.maxFocus,
+      focusFlash > 0 ? "#aa2222" : lowFocus ? "#6e6450" : "#b8a880",
+      "FOCUS",
     );
     enemies.forEach((en, i) => {
       if (en.dead) return;
+      const ey = 10 + i * 23;
       bar(
         W - 12 - BW,
-        10 + i * 17,
+        ey,
         BW,
         BH,
         en.hp / en.maxHp,
         en === getE() ? "#aa1133" : "#663333",
-        en.tmpl.name + " " + Math.ceil(en.hp),
+        (en.dispName || en.tmpl.name) + " " + Math.ceil(en.hp),
       );
+      // posture: thin amber pressure bar under the HP bar
+      cx.fillStyle = "rgba(0,0,0,0.5)";
+      cx.fillRect(W - 12 - BW, ey + BH + 1.5, BW, 3.5);
+      const pp = clamp(en.posture / en.postureMax, 0, 1);
+      if (en.broken) {
+        cx.fillStyle =
+          Date.now() % 300 < 150 ? "#ffcc44" : "rgba(255,204,68,0.4)";
+        cx.fillRect(W - 12 - BW, ey + BH + 1.5, BW, 3.5);
+        cx.fillStyle = "#ffcc44";
+        cx.font = "bold 8px monospace";
+        cx.textAlign = "right";
+        cx.fillText("BROKEN — CRIT", W - 12 - BW - 5, ey + 10);
+        cx.textAlign = "left";
+      } else if (pp > 0) {
+        cx.fillStyle = pp > 0.7 ? "#ffaa22" : "#aa8833";
+        cx.fillRect(W - 12 - BW, ey + BH + 1.5, BW * pp, 3.5);
+      }
     });
+    // gold — drawn coin glyph instead of an emoji
+    cx.fillStyle = "#ffdd44";
+    cx.beginPath();
+    cx.arc(17, 50, 4.5, 0, Math.PI * 2);
+    cx.fill();
+    cx.fillStyle = "#a8861f";
+    cx.beginPath();
+    cx.arc(17, 50, 2.4, 0, Math.PI * 2);
+    cx.fill();
     cx.fillStyle = "#ffdd44";
     cx.font = "bold 12px monospace";
     cx.textAlign = "left";
-    cx.fillText("💰 " + savedGold, 12, 40);
+    cx.fillText("" + savedGold, 26, 54);
+    if (depth > 1) {
+      cx.fillStyle = "#9977dd";
+      cx.font = "bold 9px monospace";
+      cx.fillText("DEPTH " + roman(depth), 90, 54);
+    }
+    // active relics, quiet list above the room dots
+    if (activeRelics.length) {
+      cx.font = "7.5px monospace";
+      cx.textAlign = "left";
+      activeRelics.forEach((r, i) => {
+        cx.fillStyle = "rgba(150,120,180,0.55)";
+        cx.fillText("◆ " + r, 12, H - 16 - (activeRelics.length - 1 - i) * 11);
+      });
+    }
     for (let i = 0; i < ROOMS.length; i++) {
       const dx = W / 2 + (i - (ROOMS.length - 1) / 2) * 13,
         dy = H - 8;
@@ -3261,34 +4293,34 @@
     if (P.parryCD > 0) {
       const t = 1 - P.parryCD / P.parryCD_base;
       cx.beginPath();
-      cx.arc(26, 54, 9, -Math.PI / 2, -Math.PI / 2 + t * Math.PI * 2, false);
+      cx.arc(26, 72, 9, -Math.PI / 2, -Math.PI / 2 + t * Math.PI * 2, false);
       cx.stroke();
     } else {
       cx.beginPath();
-      cx.arc(26, 54, 9, 0, Math.PI * 2);
+      cx.arc(26, 72, 9, 0, Math.PI * 2);
       cx.stroke();
       cx.fillStyle = "#11cc8818";
       cx.beginPath();
-      cx.arc(26, 54, 9, 0, Math.PI * 2);
+      cx.arc(26, 72, 9, 0, Math.PI * 2);
       cx.fill();
     }
     cx.fillStyle = pr ? "#11cc88" : "#335544";
     cx.font = "bold 8px monospace";
     cx.textAlign = "center";
-    cx.fillText("P", 26, 57);
+    cx.fillText("P", 26, 75);
     if (P.parrying) {
       const pb = 0.5 + 0.5 * Math.sin(Date.now() / 35);
       cx.save();
       cx.globalAlpha = pb;
       cx.fillStyle = "#00ffaa";
       cx.beginPath();
-      cx.arc(26, 54, 12, 0, Math.PI * 2);
+      cx.arc(26, 72, 12, 0, Math.PI * 2);
       cx.fill();
       cx.restore();
       cx.fillStyle = "#001a11";
       cx.font = "bold 8px monospace";
       cx.textAlign = "center";
-      cx.fillText("P", 26, 57);
+      cx.fillText("P", 26, 75);
     }
     if (P.counter > 0) {
       cx.fillStyle = `rgba(255,238,0,${0.07 + 0.05 * Math.sin(Date.now() / 70)})`;
@@ -3296,7 +4328,7 @@
       cx.fillStyle = "#ffee00";
       cx.font = "bold 10px monospace";
       cx.textAlign = "center";
-      cx.fillText("⚡ COUNTER", W / 2, 52);
+      cx.fillText("COUNTER READY", W / 2, 52);
     }
   }
 
@@ -3320,8 +4352,11 @@
     cx.stroke();
     let prog = 0,
       col = "#ff1100";
+    const gTel = en.curTel || en.tel || t.tel,
+      gPw =
+        (en.parryWin || t.parryWin) * (en.atkKind === "heavy" ? 1.2 : 1);
     if (en.state === "telegraph") {
-      prog = 1 - en.stateT / t.tel;
+      prog = 1 - en.stateT / gTel;
       col = `rgb(${Math.floor(lerp(50, 255, prog))},${Math.floor(lerp(60, Math.max(0, 190 - prog * 250), prog))},15)`;
     } else if (en.state === "attack") prog = 1;
     if (prog > 0) {
@@ -3338,7 +4373,7 @@
       );
       cx.stroke();
     }
-    const pf = t.parryWin / t.tel,
+    const pf = gPw / gTel,
       psa = -Math.PI / 2 + (1 - pf) * Math.PI * 2,
       inW = en.canParry || en.state === "attack";
     cx.strokeStyle = inW ? "#00ffcc" : "rgba(0,190,120,0.18)";
@@ -3371,6 +4406,11 @@
       cx.fillStyle = "#ff8800";
       cx.font = "7px monospace";
       cx.fillText("READY", gx, gy + 4);
+    }
+    if (en.atkKind === "heavy" && en.state === "telegraph") {
+      cx.fillStyle = "#ff6644";
+      cx.font = "bold 8px monospace";
+      cx.fillText("HEAVY", gx, gy + rad + 14);
     }
     if (inW) {
       cx.globalAlpha = 0.48 + 0.48 * Math.sin(Date.now() / 70);
@@ -3405,9 +4445,17 @@
     cx.fillStyle = "rgba(255,210,40,.05)";
     cx.fillRect(0, 0, W, 56);
     cx.fillStyle = "#ffdd44";
-    cx.font = "bold 18px monospace";
+    cx.font = "bold 22px Georgia, serif";
     cx.textAlign = "center";
-    cx.fillText("⚔  ARMOURY  ⚔", W / 2, 28);
+    cx.fillText("THE ARMOURY", W / 2, 30);
+    cx.strokeStyle = "rgba(255,210,40,0.25)";
+    cx.lineWidth = 1;
+    cx.beginPath();
+    cx.moveTo(W / 2 - 150, 36);
+    cx.lineTo(W / 2 - 78, 36);
+    cx.moveTo(W / 2 + 78, 36);
+    cx.lineTo(W / 2 + 150, 36);
+    cx.stroke();
     cx.fillStyle = "#777";
     cx.font = "10.5px monospace";
     cx.fillText(
@@ -3434,9 +4482,20 @@
       cx.roundRect(x, y, CARD_W, CARD_H, 7);
       cx.fill();
       cx.stroke();
-      cx.font = "19px sans-serif";
+      // canvas-drawn sigil: a rotated diamond holding the rune
+      const icx = x + CARD_W / 2,
+        icy = y + 18;
+      cx.save();
+      cx.translate(icx, icy);
+      cx.rotate(Math.PI / 4);
+      cx.strokeStyle = maxed ? "#2a7a2a" : canAfford ? "#3d4e88" : "#26283a";
+      cx.lineWidth = 1.2;
+      cx.strokeRect(-8.5, -8.5, 17, 17);
+      cx.restore();
+      cx.fillStyle = maxed ? "#44ee44" : canAfford ? "#99bbff" : "#445";
+      cx.font = "bold 8.5px monospace";
       cx.textAlign = "center";
-      cx.fillText(u.icon, x + CARD_W / 2, y + 24);
+      cx.fillText(u.icon, icx, icy + 3);
       cx.fillStyle = maxed ? "#44ee44" : canAfford ? "#dde" : "#556";
       cx.font = "bold 9.5px monospace";
       cx.fillText(u.label, x + CARD_W / 2, y + 40);
@@ -3473,7 +4532,7 @@
       if (maxed) {
         cx.fillStyle = "#33aa33";
         cx.font = "bold 9px monospace";
-        cx.fillText("✓ MAXED", x + CARD_W / 2, y + 96);
+        cx.fillText("MAXED", x + CARD_W / 2, y + 96);
       } else {
         cx.fillStyle = canAfford ? "#ffdd44" : "#553300";
         cx.font = "bold 9.5px monospace";
@@ -3605,19 +4664,21 @@
     cx.save();
     cx.textAlign = "center";
     // Outer glow layer
+    cx.letterSpacing = "10px";
     cx.globalAlpha = p * 0.55;
     cx.shadowColor = "#4455ff";
     cx.shadowBlur = 54;
     cx.fillStyle = "#4455ff";
-    cx.font = "bold 54px monospace";
+    cx.font = "bold 56px Georgia, serif";
     cx.fillText("IRONFALL", W / 2, 100);
     // Main text
     cx.globalAlpha = 1;
     cx.shadowColor = "#2233ff";
     cx.shadowBlur = 22;
     cx.fillStyle = "#dde4ff";
-    cx.font = "bold 54px monospace";
+    cx.font = "bold 56px Georgia, serif";
     cx.fillText("IRONFALL", W / 2, 100);
+    cx.letterSpacing = "0px";
     cx.restore();
 
     // Subtitle — The Knight's Descent
@@ -3636,7 +4697,7 @@
     cx.font = "10px monospace";
     cx.textAlign = "center";
     cx.fillText(
-      "10 rooms · 3 bosses · persistent upgrades · die and try again",
+      "10 rooms · 3 bosses · relics, curses, and gold that outlives you",
       W / 2,
       148,
     );
@@ -3666,8 +4727,8 @@
       { keys: ["W"], keys2: ["SPACE"], action: "JUMP" },
       { keys: ["LClick"], action: "ATTACK" },
       { keys: ["RClick"], action: "PARRY" },
+      { keys: ["S"], keys2: ["SHIFT"], action: "BACKSTEP" },
       { keys: ["M"], action: "MUTE" },
-      { keys: ["⛶ Btn"], action: "FULLSCREEN" },
     ];
 
     const cols = 3,
@@ -3724,13 +4785,17 @@
     cx.font = "9px monospace";
     cx.textAlign = "center";
     cx.fillText(
-      "tip: you must be in melee range to land a parry",
+      "hold ATTACK to charge a heavy blow \u00B7 heavies break posture \u00B7 beware feints",
       W / 2,
       panelY + panelH + 14,
     );
 
     // Saved progress banner (only if present)
-    if (savedGold > 0 || Object.values(upgradeTiers).some((t) => t > 0)) {
+    if (
+      savedGold > 0 ||
+      depth > 1 ||
+      Object.values(upgradeTiers).some((t) => t > 0)
+    ) {
       cx.fillStyle = "rgba(255,210,40,.1)";
       cx.beginPath();
       cx.roundRect(W / 2 - 155, panelY + panelH + 22, 310, 24, 5);
@@ -3740,9 +4805,32 @@
       cx.textAlign = "center";
       const ts = Object.values(upgradeTiers).reduce((a, b) => a + b, 0);
       cx.fillText(
-        "💰 " + savedGold + " gold saved  ·  " + ts + " upgrade tiers owned",
+        (depth > 1 ? "DEPTH " + roman(depth) + " · " : "") +
+          savedGold +
+          " gold saved · " +
+          ts +
+          " upgrade tiers owned",
         W / 2,
         panelY + panelH + 38,
+      );
+    }
+    if (meta.deaths > 0 || meta.wins > 0) {
+      cx.fillStyle = "#3e465e";
+      cx.font = "9px monospace";
+      cx.textAlign = "center";
+      cx.fillText(
+        "best room " +
+          meta.bestRoom +
+          "/" +
+          ROOMS.length +
+          " · victories " +
+          meta.wins +
+          " · deaths " +
+          meta.deaths +
+          " · best parries " +
+          meta.bestParries,
+        W / 2,
+        panelY + panelH + 54,
       );
     }
 
@@ -3755,24 +4843,176 @@
     cx.textAlign = "center";
     cx.fillText("[ CLICK or SPACE to begin ]", W / 2, H - 18);
     cx.restore();
+    // options button, bottom-left
+    cx.fillStyle = "rgba(14,16,30,.85)";
+    cx.strokeStyle = "#2e3a56";
+    cx.lineWidth = 1;
+    cx.beginPath();
+    cx.roundRect(16, H - 42, 92, 24, 5);
+    cx.fill();
+    cx.stroke();
+    cx.fillStyle = "#7788bb";
+    cx.font = "bold 10px monospace";
+    cx.textAlign = "center";
+    cx.fillText("OPTIONS", 62, H - 26);
+  }
+
+  const OPT_ROWS = [
+    {
+      key: "shake",
+      label: "SCREEN SHAKE",
+      desc: "Impact feedback on hits, parries, and kills",
+    },
+    {
+      key: "flash",
+      label: "SCREEN FLASHES",
+      desc: "Full-screen color flashes (heavily reduced when off)",
+    },
+    {
+      key: "gauge",
+      label: "TIMING GAUGE",
+      desc: "The parry ring above the battlefield",
+    },
+    {
+      key: "assist",
+      label: "ASSIST \u2014 WIDER PARRY",
+      desc: "+35% parry window, for accessibility or learning",
+    },
+  ];
+  function drawOptions() {
+    cx.fillStyle = "#050510";
+    cx.fillRect(0, 0, W, H);
+    cx.textAlign = "center";
+    cx.fillStyle = "#aab4dd";
+    cx.font = "bold 24px Georgia, serif";
+    cx.fillText("OPTIONS", W / 2, 58);
+    cx.fillStyle = "#556";
+    cx.font = "10px monospace";
+    cx.fillText("Feedback should serve the player \u2014 tune it to yours.", W / 2, 80);
+    OPT_ROWS.forEach((r, i) => {
+      const y = 112 + i * 56;
+      const on = settings[r.key];
+      cx.fillStyle = "rgba(12,14,28,.9)";
+      cx.strokeStyle = "#222a40";
+      cx.lineWidth = 1;
+      cx.beginPath();
+      cx.roundRect(W / 2 - 230, y, 460, 44, 6);
+      cx.fill();
+      cx.stroke();
+      cx.textAlign = "left";
+      cx.fillStyle = "#aab";
+      cx.font = "bold 11px monospace";
+      cx.fillText(r.label, W / 2 - 212, y + 19);
+      cx.fillStyle = "#566";
+      cx.font = "9px monospace";
+      cx.fillText(r.desc, W / 2 - 212, y + 33);
+      // toggle pill
+      cx.fillStyle = on ? "rgba(17,204,136,.18)" : "rgba(60,60,70,.25)";
+      cx.strokeStyle = on ? "#11cc88" : "#444a58";
+      cx.beginPath();
+      cx.roundRect(W / 2 + 156, y + 11, 56, 22, 11);
+      cx.fill();
+      cx.stroke();
+      cx.fillStyle = on ? "#11cc88" : "#667";
+      cx.font = "bold 10px monospace";
+      cx.textAlign = "center";
+      cx.fillText(on ? "ON" : "OFF", W / 2 + 184, y + 25);
+    });
+    cx.fillStyle = "rgba(20,42,20,.95)";
+    cx.strokeStyle = "#2a7a2a";
+    cx.lineWidth = 1.5;
+    cx.beginPath();
+    cx.roundRect(W / 2 - 58, H - 64, 116, 28, 7);
+    cx.fill();
+    cx.stroke();
+    cx.fillStyle = "#77ee77";
+    cx.font = "bold 11px monospace";
+    cx.textAlign = "center";
+    cx.fillText("\u2190 BACK", W / 2, H - 45);
+  }
+  function hitTestOptions(mx, my) {
+    for (let i = 0; i < OPT_ROWS.length; i++) {
+      const y = 112 + i * 56;
+      if (mx >= W / 2 - 230 && mx <= W / 2 + 230 && my >= y && my <= y + 44) {
+        settings[OPT_ROWS[i].key] = !settings[OPT_ROWS[i].key];
+        saveGame();
+        sfxButton();
+        return;
+      }
+    }
+    if (
+      mx >= W / 2 - 58 &&
+      mx <= W / 2 + 58 &&
+      my >= H - 64 &&
+      my <= H - 36
+    ) {
+      sfxButton();
+      GS = "title";
+    }
   }
 
   function drawOver() {
     cx.fillStyle = "rgba(5,2,2,.95)";
     cx.fillRect(0, 0, W, H);
+    cx.save();
+    cx.letterSpacing = "6px";
     cx.shadowColor = "#ff2233";
     cx.shadowBlur = 26;
     cx.fillStyle = "#ff2233";
-    cx.font = "bold 50px monospace";
+    cx.font = "bold 42px Georgia, serif";
     cx.textAlign = "center";
-    cx.fillText("DEFEATED", W / 2, H / 2 - 40);
-    cx.shadowBlur = 0;
+    cx.fillText("DEFEATED", W / 2, 92);
+    cx.letterSpacing = "0px";
+    cx.restore();
+    cx.textAlign = "center";
+    if (runStats.lastHitBy) {
+      cx.fillStyle = "#995555";
+      cx.font = "italic 12px Georgia, serif";
+      cx.fillText(
+        "Slain by " +
+          runStats.lastHitBy.name +
+          " \u2014 Room " +
+          runStats.lastHitBy.room,
+        W / 2,
+        118,
+      );
+    }
+    // ── run summary panel ──
+    cx.fillStyle = "rgba(14,8,8,.85)";
+    cx.strokeStyle = "rgba(160,60,60,.3)";
+    cx.lineWidth = 1;
+    cx.beginPath();
+    cx.roundRect(W / 2 - 172, 134, 344, 94, 6);
+    cx.fill();
+    cx.stroke();
+    const rows = [
+      ["Rooms cleared", roomIdx + " / " + ROOMS.length, "Enemies slain", "" + runStats.kills],
+      ["Perfect parries", "" + runStats.perfectParries, "Bosses felled", "" + runStats.bosses],
+      ["Gold earned", "" + runStats.goldEarned, "Damage taken", "" + runStats.dmgTaken],
+    ];
+    cx.font = "10px monospace";
+    rows.forEach((r, i) => {
+      const ry = 158 + i * 22;
+      cx.textAlign = "left";
+      cx.fillStyle = "#776666";
+      cx.fillText(r[0], W / 2 - 156, ry);
+      cx.fillStyle = "#ccbbbb";
+      cx.textAlign = "right";
+      cx.fillText(r[1], W / 2 - 24, ry);
+      cx.textAlign = "left";
+      cx.fillStyle = "#776666";
+      cx.fillText(r[2], W / 2 + 24, ry);
+      cx.fillStyle = "#ccbbbb";
+      cx.textAlign = "right";
+      cx.fillText(r[3], W / 2 + 156, ry);
+    });
+    cx.textAlign = "center";
     cx.fillStyle = "#666";
-    cx.font = "12px monospace";
-    cx.fillText("Your gold and upgrades are saved.", W / 2, H / 2);
+    cx.font = "11px monospace";
+    cx.fillText("Gold and upgrades persist below.", W / 2, 250);
     cx.fillStyle = "#ffdd44";
     cx.font = "12px monospace";
-    cx.fillText("💰 Total gold: " + savedGold, W / 2, H / 2 + 22);
+    cx.fillText("Total gold: " + savedGold, W / 2, 268);
     // try again
     cx.fillStyle = "rgba(16,36,16,.95)";
     cx.strokeStyle = "#2e7a2e";
@@ -3797,27 +5037,401 @@
     cx.font = "10px monospace";
     cx.textAlign = "center";
     cx.fillText("Reset All", W / 2, H / 2 + 121);
+    cx.fillStyle = "#443333";
+    cx.font = "9px monospace";
+    cx.fillText(
+      "best room " +
+        meta.bestRoom +
+        "/" +
+        ROOMS.length +
+        " \u00B7 victories " +
+        meta.wins +
+        " \u00B7 deaths " +
+        meta.deaths +
+        " \u00B7 best parries " +
+        meta.bestParries,
+      W / 2,
+      H - 12,
+    );
   }
 
   function drawWin() {
     cx.fillStyle = "rgba(2,4,2,.95)";
     cx.fillRect(0, 0, W, H);
+    cx.save();
+    cx.letterSpacing = "8px";
     cx.shadowColor = "#ffee00";
     cx.shadowBlur = 28;
     cx.fillStyle = "#ffee00";
-    cx.font = "bold 48px monospace";
+    cx.font = "bold 44px Georgia, serif";
     cx.textAlign = "center";
-    cx.fillText("VICTORY!", W / 2, H / 2 - 40);
-    cx.shadowBlur = 0;
+    cx.fillText("VICTORY", W / 2, H / 2 - 56);
+    cx.letterSpacing = "0px";
+    cx.restore();
+    cx.textAlign = "center";
     cx.fillStyle = "#99aaff";
     cx.font = "13px monospace";
-    cx.fillText("The Void Sovereign crumbles to dust.", W / 2, H / 2 + 2);
+    cx.fillText("The Void Sovereign crumbles to dust.", W / 2, H / 2 - 18);
+    cx.fillStyle = "#8899cc";
+    cx.font = "11px monospace";
+    cx.fillText(
+      "Depth " + roman(depth) + " conquered. The dungeon goes deeper.",
+      W / 2,
+      H / 2 + 4,
+    );
     cx.fillStyle = "#ffdd44";
     cx.font = "12px monospace";
-    cx.fillText("Final gold: " + savedGold, W / 2, H / 2 + 26);
+    cx.fillText("Gold: " + savedGold + "  \u00B7  kept, with all upgrades", W / 2, H / 2 + 30);
+    cx.fillStyle = "#778";
+    cx.font = "9.5px monospace";
+    cx.fillText(
+      runStats.kills +
+        " slain \u00B7 " +
+        runStats.perfectParries +
+        " perfect parries \u00B7 " +
+        runStats.dmgTaken +
+        " damage taken",
+      W / 2,
+      H / 2 + 50,
+    );
+    // Descend deeper (NG+)
+    const pulse = 0.75 + 0.25 * Math.sin(Date.now() / 420);
+    cx.save();
+    cx.globalAlpha = pulse;
+    cx.fillStyle = "rgba(26,16,46,.95)";
+    cx.strokeStyle = "#7744cc";
+    cx.lineWidth = 1.5;
+    cx.beginPath();
+    cx.roundRect(W / 2 - 110, H / 2 + 66, 220, 36, 7);
+    cx.fill();
+    cx.stroke();
+    cx.fillStyle = "#bb99ff";
+    cx.font = "bold 13px monospace";
+    cx.fillText("DESCEND DEEPER → DEPTH " + roman(depth + 1), W / 2, H / 2 + 89);
+    cx.restore();
+    cx.fillStyle = "#556";
+    cx.font = "9px monospace";
+    cx.fillText(
+      "enemies grow stronger · gold flows faster · your skill remains",
+      W / 2,
+      H / 2 + 112 + 38,
+    );
+    // Reset all (small, deliberate)
+    cx.fillStyle = "rgba(28,8,8,.9)";
+    cx.strokeStyle = "#551111";
+    cx.lineWidth = 1;
+    cx.beginPath();
+    cx.roundRect(W / 2 - 50, H / 2 + 114, 100, 26, 5);
+    cx.fill();
+    cx.stroke();
+    cx.fillStyle = "#994444";
+    cx.font = "10px monospace";
+    cx.fillText("Reset All", W / 2, H / 2 + 131);
+  }
+
+  function drawPrologue() {
+    cx.fillStyle = "#040408";
+    cx.fillRect(0, 0, W, H);
+    cx.textAlign = "center";
+    cx.fillStyle = "#dde4ff";
+    cx.font = "bold 30px Georgia, serif";
+    cx.fillText("THE DESCENT", W / 2, 64);
+    cx.strokeStyle = "rgba(120,130,200,0.3)";
+    cx.lineWidth = 1;
+    cx.beginPath();
+    cx.moveTo(W / 2 - 120, 76);
+    cx.lineTo(W / 2 + 120, 76);
+    cx.stroke();
+    cx.fillStyle = "#8892b8";
+    cx.font = "italic 13px Georgia, serif";
+    cx.fillText(
+      "You are the last knight of a fallen order, sent below",
+      W / 2,
+      104,
+    );
+    cx.fillText("to silence what stirs beneath the keep.", W / 2, 122);
+    // the rules of the world
+    const rules = [
+      ["STRIKE", "Left click. Wound them before they wound you."],
+      ["PARRY", "Right click as the blow falls. Perfect timing turns death into opportunity."],
+      ["BACKSTEP", "S or Shift. Distance is a weapon — but it costs Focus."],
+      ["FOCUS", "Every action draws on it. Exhaustion kills more knights than swords do."],
+      ["GOLD", "Survives your death. The armoury below remembers, even when you cannot."],
+    ];
+    const ry = 158,
+      lh = 26;
+    rules.forEach(([k, v], i) => {
+      cx.textAlign = "right";
+      cx.fillStyle = "#b8a880";
+      cx.font = "bold 11px monospace";
+      cx.fillText(k, W / 2 - 158, ry + i * lh);
+      cx.textAlign = "left";
+      cx.fillStyle = "#69739a";
+      cx.font = "10.5px monospace";
+      cx.fillText(v, W / 2 - 144, ry + i * lh);
+    });
+    cx.textAlign = "center";
+    cx.fillStyle = "#55648f";
+    cx.font = "italic 14px Georgia, serif";
+    cx.fillText("The dungeon does not end. It only deepens.", W / 2, 318);
+    const pp = 0.48 + 0.48 * Math.sin(Date.now() / 540);
+    cx.save();
+    cx.globalAlpha = pp;
+    cx.fillStyle = "#8899ee";
+    cx.font = "bold 12px monospace";
+    cx.fillText("[ CLICK to begin the descent ]", W / 2, H - 26);
+    cx.restore();
+  }
+
+  const RELIC_W = 196,
+    RELIC_H = 168,
+    RELIC_GAP = 18,
+    RELIC_Y = 116;
+  function relicCardX(i) {
+    const total = 3 * RELIC_W + 2 * RELIC_GAP;
+    return W / 2 - total / 2 + i * (RELIC_W + RELIC_GAP);
+  }
+  function drawRelic() {
+    cx.fillStyle = "#070410";
+    cx.fillRect(0, 0, W, H);
+    cx.textAlign = "center";
+    cx.fillStyle = "#cc9944";
+    cx.font = "bold 24px Georgia, serif";
+    cx.fillText("CLAIM A RELIC", W / 2, 52);
+    cx.fillStyle = "#776688";
+    cx.font = "italic 12px Georgia, serif";
+    cx.fillText("The dungeon's bargains are never free.", W / 2, 76);
+    relicOffer.forEach((r, i) => {
+      const x = relicCardX(i),
+        y = RELIC_Y;
+      cx.fillStyle = "rgba(18,12,30,.96)";
+      cx.strokeStyle = "#6a4499";
+      cx.lineWidth = 1.5;
+      cx.beginPath();
+      cx.roundRect(x, y, RELIC_W, RELIC_H, 8);
+      cx.fill();
+      cx.stroke();
+      // small diamond emblem
+      cx.save();
+      cx.translate(x + RELIC_W / 2, y + 26);
+      cx.rotate(Math.PI / 4);
+      cx.strokeStyle = "#9977cc";
+      cx.lineWidth = 1.2;
+      cx.strokeRect(-7, -7, 14, 14);
+      cx.restore();
+      cx.fillStyle = "#cdb8ee";
+      cx.font = "bold 12px monospace";
+      cx.fillText(r.name, x + RELIC_W / 2, y + 56);
+      cx.strokeStyle = "rgba(150,120,200,0.25)";
+      cx.beginPath();
+      cx.moveTo(x + 28, y + 68);
+      cx.lineTo(x + RELIC_W - 28, y + 68);
+      cx.stroke();
+      cx.fillStyle = "#7fb88a";
+      cx.font = "10px monospace";
+      cx.fillText("+ " + r.good, x + RELIC_W / 2, y + 90);
+      cx.fillStyle = "#bb5555";
+      cx.fillText("\u2212 " + r.bad, x + RELIC_W / 2, y + 110);
+      cx.fillStyle = "rgba(60,40,100,.55)";
+      cx.beginPath();
+      cx.roundRect(x + 34, y + RELIC_H - 38, RELIC_W - 68, 24, 5);
+      cx.fill();
+      cx.strokeStyle = "#7755aa";
+      cx.lineWidth = 1;
+      cx.beginPath();
+      cx.roundRect(x + 34, y + RELIC_H - 38, RELIC_W - 68, 24, 5);
+      cx.stroke();
+      cx.fillStyle = "#bb99ee";
+      cx.font = "bold 10px monospace";
+      cx.fillText("TAKE", x + RELIC_W / 2, y + RELIC_H - 22);
+    });
+    // refuse
+    cx.fillStyle = "rgba(20,20,28,.8)";
+    cx.strokeStyle = "#333a4a";
+    cx.lineWidth = 1;
+    cx.beginPath();
+    cx.roundRect(W / 2 - 92, H - 96, 184, 26, 5);
+    cx.fill();
+    cx.stroke();
+    cx.fillStyle = "#667";
+    cx.font = "10px monospace";
+    cx.fillText("REFUSE \u2014 take nothing", W / 2, H - 79);
+  }
+  function hitTestRelic(mx, my) {
+    for (let i = 0; i < relicOffer.length; i++) {
+      const x = relicCardX(i);
+      if (
+        mx >= x &&
+        mx <= x + RELIC_W &&
+        my >= RELIC_Y &&
+        my <= RELIC_Y + RELIC_H
+      ) {
+        const r = relicOffer[i];
+        r.apply();
+        activeRelics.push(r.name);
+        sfxGoldPing();
+        sfxButton();
+        openShop();
+        return;
+      }
+    }
+    if (
+      mx >= W / 2 - 92 &&
+      mx <= W / 2 + 92 &&
+      my >= H - 96 &&
+      my <= H - 70
+    ) {
+      sfxButton();
+      openShop();
+    }
+  }
+
+  function drawDoors() {
+    cx.fillStyle = "#050510";
+    cx.fillRect(0, 0, W, H);
+    cx.fillStyle = "#8899cc";
+    cx.font = "bold 20px monospace";
+    cx.textAlign = "center";
+    cx.fillText("THE PATH SPLITS", W / 2, 64);
+    cx.fillStyle = "#556";
+    cx.font = "10.5px monospace";
+    cx.fillText(
+      "Next: " + ROOMS[roomIdx].label + " (" + (roomIdx + 1) + "/" + ROOMS.length + ")",
+      W / 2,
+      86,
+    );
+    const dw = 190,
+      dh = 230,
+      dy = 130;
+    const drawDoor = (x, title, lines, accent, glow) => {
+      // arched doorway
+      cx.save();
+      cx.fillStyle = "rgba(10,12,24,.95)";
+      cx.strokeStyle = accent;
+      cx.lineWidth = 1.5;
+      cx.beginPath();
+      cx.roundRect(x, dy, dw, dh, 8);
+      cx.fill();
+      cx.stroke();
+      // inner arch shape
+      const ax = x + dw / 2,
+        aw = 92,
+        atop = dy + 64,
+        abot = dy + dh - 56;
+      const ag = cx.createLinearGradient(0, atop - aw / 2, 0, abot);
+      ag.addColorStop(0, glow);
+      ag.addColorStop(1, "rgba(0,0,0,0.9)");
+      cx.fillStyle = ag;
+      cx.beginPath();
+      cx.moveTo(ax - aw / 2, abot);
+      cx.lineTo(ax - aw / 2, atop);
+      cx.arc(ax, atop, aw / 2, Math.PI, 0);
+      cx.lineTo(ax + aw / 2, abot);
+      cx.closePath();
+      cx.fill();
+      cx.strokeStyle = accent;
+      cx.lineWidth = 1;
+      cx.stroke();
+      cx.fillStyle = accent;
+      cx.font = "bold 13px monospace";
+      cx.textAlign = "center";
+      cx.fillText(title, ax, dy + 30);
+      cx.fillStyle = "#99a";
+      cx.font = "9.5px monospace";
+      lines.forEach((l, i) => cx.fillText(l, ax, dy + dh - 36 + i * 14));
+      cx.restore();
+    };
+    drawDoor(
+      W / 2 - 30 - dw,
+      "QUIET HALL",
+      ["No modifier", "Standard rewards"],
+      "#4d5e98",
+      "rgba(60,80,160,0.35)",
+    );
+    drawDoor(
+      W / 2 + 30,
+      doorMod ? doorMod.name : "CURSED",
+      doorMod ? [doorMod.desc, doorMod.reward] : ["?", "?"],
+      "#aa2233",
+      "rgba(170,30,40,0.35)",
+    );
+    const pp = 0.5 + 0.5 * Math.sin(Date.now() / 540);
+    cx.save();
+    cx.globalAlpha = 0.4 + pp * 0.4;
+    cx.fillStyle = "#8899ee";
+    cx.font = "bold 11px monospace";
+    cx.textAlign = "center";
+    cx.fillText("[ choose your descent ]", W / 2, H - 40);
+    cx.restore();
+  }
+
+  function drawDescend() {
+    cx.fillStyle = "#030308";
+    cx.fillRect(0, 0, W, H);
+    const prog = clamp(descend.t / descend.dur, 0, 1);
+    const alpha =
+      prog < 0.15 ? prog / 0.15 : prog > 0.8 ? (1 - prog) / 0.2 : 1;
+    // descending stair lines drifting upward
+    cx.save();
+    const off = (descend.t / 5) % 36;
+    cx.strokeStyle = "rgba(60,72,140,0.12)";
+    cx.lineWidth = 1;
+    for (let i = -1; i < 15; i++) {
+      const y = i * 36 - off;
+      cx.beginPath();
+      cx.moveTo(W / 2 - 220, y);
+      cx.lineTo(W / 2 - 90, y + 26);
+      cx.lineTo(W / 2 + 90, y + 26);
+      cx.lineTo(W / 2 + 220, y);
+      cx.stroke();
+    }
+    // animated downward chevrons
+    for (let c = 0; c < 3; c++) {
+      const cp = ((descend.t / 700 + c / 3) % 1 + 1) % 1;
+      const cy = 120 + cp * 90;
+      cx.globalAlpha = alpha * (1 - cp) * 0.7;
+      cx.strokeStyle = "#5566bb";
+      cx.lineWidth = 2.5;
+      cx.beginPath();
+      cx.moveTo(W / 2 - 20, cy);
+      cx.lineTo(W / 2, cy + 13);
+      cx.lineTo(W / 2 + 20, cy);
+      cx.stroke();
+    }
+    cx.restore();
+    // text
+    cx.save();
+    cx.globalAlpha = alpha;
+    cx.textAlign = "center";
+    cx.fillStyle = "#55648f";
+    cx.font = "bold 10px monospace";
+    cx.fillText(
+      depth > 1 ? "DESCENDING — DEPTH " + roman(depth) : "DESCENDING",
+      W / 2,
+      252,
+    );
+    cx.shadowColor = "#3344aa";
+    cx.shadowBlur = 16;
+    cx.fillStyle = "#cdd6ff";
+    cx.font = "bold 26px monospace";
+    cx.fillText(descend.label, W / 2, 288);
+    cx.shadowBlur = 0;
     cx.fillStyle = "#445";
-    cx.font = "11px monospace";
-    cx.fillText("[ Click or Space — resets all progress ]", W / 2, H / 2 + 56);
+    cx.font = "10px monospace";
+    cx.fillText("Room " + (descend.room + 1) + " of " + ROOMS.length, W / 2, 312);
+    if (descend.frag) {
+      cx.fillStyle = "#66708f";
+      cx.font = "italic 13px Georgia, serif";
+      cx.fillText("\u201C" + descend.frag + "\u201D", W / 2, 340);
+    }
+    if (descend.mod) {
+      const mp = 0.6 + 0.4 * Math.sin(Date.now() / 200);
+      cx.globalAlpha = alpha * mp;
+      cx.fillStyle = "#cc4444";
+      cx.font = "bold 12px monospace";
+      cx.fillText("\u27E8 " + descend.mod + " \u27E9", W / 2, 366);
+    }
+    cx.restore();
   }
 
   function drawBossIntro() {
@@ -3870,17 +5484,19 @@
       cx.save();
       cx.textAlign = "center";
       // outer glow
+      cx.letterSpacing = "6px";
       cx.shadowColor = bossIntro.color;
       cx.shadowBlur = 60 * glowPulse;
       cx.fillStyle = bossIntro.color;
-      cx.font = "bold 62px monospace";
+      cx.font = "bold 56px Georgia, serif";
       cx.fillText(nameDisplay, W / 2, H / 2 - 18);
       // inner bright core
       cx.shadowBlur = 20;
       cx.fillStyle = "#ffffff";
-      cx.font = "bold 62px monospace";
+      cx.font = "bold 56px Georgia, serif";
       cx.globalAlpha = alpha * 0.9;
       cx.fillText(nameDisplay, W / 2, H / 2 - 18);
+      cx.letterSpacing = "0px";
       cx.restore();
     }
 
@@ -3914,7 +5530,14 @@
   function loop(ts) {
     const dt = Math.min(ts - lastT, 50);
     lastT = ts;
-    update(dt);
+    if (shake.t > 0) shake.t -= dt;
+    let simDt = dt;
+    if (slowmo.t > 0) {
+      slowmo.t -= dt;
+      simDt = dt * slowmo.mul;
+    }
+    if (hitstop > 0) hitstop -= dt;
+    else update(simDt);
     draw();
     requestAnimationFrame(loop);
   }
@@ -3931,18 +5554,18 @@
       const el = wrap;
       if (el.requestFullscreen) el.requestFullscreen();
       else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-      fsBtn.textContent = "✕ Exit";
+      fsBtn.textContent = "EXIT FS";
     } else {
       if (document.exitFullscreen) document.exitFullscreen();
       else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-      fsBtn.textContent = "⛶ Fullscreen";
+      fsBtn.textContent = "FULLSCREEN";
     }
   });
   document.addEventListener("fullscreenchange", () => {
-    if (!document.fullscreenElement) fsBtn.textContent = "⛶ Fullscreen";
+    if (!document.fullscreenElement) fsBtn.textContent = "FULLSCREEN";
   });
   document.addEventListener("webkitfullscreenchange", () => {
-    if (!document.webkitFullscreenElement) fsBtn.textContent = "⛶ Fullscreen";
+    if (!document.webkitFullscreenElement) fsBtn.textContent = "FULLSCREEN";
   });
 
   // Mute button
@@ -3952,6 +5575,8 @@
     resumeAudio();
     muted = !muted;
     if (masterGain) masterGain.gain.value = muted ? 0 : 0.6;
-    muteBtn.textContent = muted ? "🔇 Muted" : "🔊 Sound";
+    muteBtn.textContent = muted ? "SOUND OFF" : "SOUND ON";
   });
 </script>
+</body>
+</html>
